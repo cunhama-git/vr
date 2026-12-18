@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Raquete</title>
+<meta name="claude:search" content="Controle de celular que vira raquete para o jogo Padel na parede. A pessoa digita o código mostrado na tela grande, segura o celular como raquete e balança para rebater; também dá para deslizar o dedo na tela. O primeiro jogador escolhe o modo e começa a partida.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--c:#d7f34a;--ink:#0d1b2a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d1b2a;color:#fff;font:17px/1.4 Barlow,system-ui,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+button,input{font:700 18px Barlow,system-ui,sans-serif;min-height:52px;border-radius:12px}
+button{border:0;padding:8px 18px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
+button.go{background:#d7f34a;color:var(--ink)}button.on{background:#fff;color:var(--ink)}
+input{width:100%;border:2px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;padding:8px 14px;font-size:20px}
+button:focus-visible,input:focus-visible{outline:3px solid #d7f34a;outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#join{padding:24px 20px;max-width:460px;margin:0 auto}
+h1{font:800 44px/1 'Barlow Condensed',sans-serif;margin:8px 0 6px}
+h1 span{color:#d7f34a}
+.f{display:grid;gap:6px;margin:16px 0}
+.f label{font-size:15px;color:#9fb3c8;font-weight:700}
+#jmsg{color:#ffb4a8;min-height:24px}
+</style>
+<div id="join">
+  <h1>Sua <span>raquete</span></h1>
+  <p style="color:#c9d6e3;margin:0">Digite o código que aparece na tela grande.</p>
+  <div class="f"><label for="code">Código</label><input id="code" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+  <div class="f"><label for="name">Seu nome</label><input id="name" maxlength="14" autocomplete="off"></div>
+  <button class="go" id="enter" style="width:100%">Entrar no jogo</button>
+  <p id="jmsg"></p>
+</div>
+
+<style>
+#pad{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto;touch-action:none}
+#top{display:flex;align-items:center;gap:12px;padding:14px 16px;background:rgba(0,0,0,.25)}
+#num{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font:800 26px 'Barlow Condensed',sans-serif;color:#fff;flex:none}
+#who{font-weight:700;font-size:19px}#st{font-size:14px;color:#c9d6e3}
+#area{display:grid;place-items:center;text-align:center;padding:16px;position:relative}
+#rk{margin:0 auto;width:min(42vw,200px);aspect-ratio:.62;border-radius:48% 48% 40% 40%/38% 38% 30% 30%;border:10px solid #111;position:relative;transition:transform .08s}
+#rk::after{content:'';position:absolute;left:50%;bottom:-38%;width:16%;height:36%;transform:translateX(-50%);background:#111;border-radius:8px}
+#rk i{position:absolute;inset:14%;border-radius:50%;background:radial-gradient(circle,rgba(0,0,0,.25) 2px,transparent 3px) 0 0/16px 16px}
+#tip{margin:110px auto 0;font-size:16px;color:#e8eef5;max-width:22em}
+#host{padding:12px 14px 18px;display:grid;gap:8px;background:rgba(0,0,0,.25)}
+#host .r{display:flex;gap:8px;flex-wrap:wrap}#host .r button{flex:1}
+.hit #rk{transform:scale(1.08) rotate(-8deg)}
+</style>
+<div id="pad" hidden>
+  <div id="top"><div id="num">1</div><div><div id="who">Jogador</div><div id="st">Conectado</div></div>
+    <button id="cal" style="margin-left:auto;font-size:15px;min-height:44px">Calibrar</button></div>
+  <div id="area"><div><div id="rk"><i></i></div>
+    <p id="tip">Segure o celular como uma raquete e balance quando a bola chegar no seu jogador. Sem sensor? Deslize o dedo rápido nesta área.</p></div></div>
+  <div id="host" hidden>
+    <div class="r"><button data-m="dupla">Dupla</button><button data-m="simples">Simples</button><button data-m="paredao">Paredão</button></div>
+    <div class="r"><button data-d="facil">Fácil</button><button data-d="normal">Normal</button></div>
+    <div class="r"><button class="go" id="startB">Começar</button><button id="menuB">Menu</button></div>
+  </div>
+</div>
+
+<script src="lib/peerjs.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const q=new URLSearchParams(location.search);
+$('code').value=(q.get('c')||'').replace(/\D/g,'').slice(0,4);
+try{$('name').value=localStorage.getItem('raq_name')||''}catch(e){}
+let sendFn=null,me=null,lastSend=0,yaw0=null,yaw=0,pitch=0,lastSwing=0,sensorOk=false;
+function send(m){try{sendFn&&sendFn(m)}catch(e){}}
+
+/* ---------- conexão ---------- */
+function connect(code){
+  const myId=Math.random().toString(36).slice(2,10);
+  // mesma máquina (testes)
+  try{const bc=new BroadcastChannel('padel-'+code);bc.onmessage=e=>{if(e.data&&e.data.to===myId)onMsg(e.data.d)};
+    if(!window.Peer){sendFn=d=>bc.postMessage({from:myId,d});hello();return}}catch(e){}
+  if(!window.Peer){$('jmsg').textContent='Sem internet para conectar.';return}
+  $('jmsg').textContent='Conectando...';
+  const peer=new Peer({debug:0});
+  peer.on('open',()=>{const c=peer.connect('padelvr-'+code,{reliable:true});
+    const to=setTimeout(()=>{if(!c.open)$('jmsg').textContent='Não achei a tela com esse código. Confira o número.'},8000);
+    c.on('open',()=>{clearTimeout(to);sendFn=m=>{if(c.open)c.send(m)};hello()});
+    c.on('data',onMsg);c.on('close',()=>{$('st').textContent='Desconectado. Recarregue a página.'})});
+  peer.on('error',e=>{$('jmsg').textContent=e.type==='peer-unavailable'?'Não achei a tela com esse código. Confira o número.':'Erro de conexão: '+e.type})}
+function hello(){send({t:'hello',name:$('name').value.trim()})}
+function onMsg(m){if(!m)return;
+  if(m.t==='you'){me=m;$('join').hidden=true;$('pad').hidden=false;$('num').textContent=m.num;$('num').style.background=m.color;$('rk').style.background=m.color;$('who').textContent=m.name;
+    $('st').textContent=sensorOk?'Sensor ok. Aponte para a tela e toque em Calibrar.':'Conectado';$('host').hidden=m.num!==1}
+  else if(m.t==='full')$('jmsg').textContent='Já tem 4 jogadores.';
+  else if(m.t==='buzz'){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}flash()}
+  else if(m.t==='lobby'){document.querySelectorAll('#host [data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m.mode));document.querySelectorAll('#host [data-d]').forEach(b=>b.classList.toggle('on',b.dataset.d===m.diff))}}
+function flash(){document.body.classList.add('hit');setTimeout(()=>document.body.classList.remove('hit'),140)}
+
+/* ---------- sensores ---------- */
+async function askSensors(){try{if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission()}catch(e){}
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}
+addEventListener('deviceorientation',e=>{if(e.alpha==null)return;sensorOk=true;
+  let a=e.alpha;if(yaw0==null)yaw0=a;let d=a-yaw0;while(d>180)d-=360;while(d<-180)d+=360;yaw=-d;pitch=e.beta||0;
+  const t=performance.now();if(t-lastSend>66){lastSend=t;send({t:'ori',yaw:Math.round(yaw),pitch:Math.round(pitch)})}});
+addEventListener('devicemotion',e=>{const a=e.acceleration,r=e.rotationRate;let mag=0,rot=0;
+  if(a&&a.x!=null)mag=Math.hypot(a.x,a.y,a.z);else if(e.accelerationIncludingGravity){const g=e.accelerationIncludingGravity;mag=Math.abs(Math.hypot(g.x,g.y,g.z)-9.8)}
+  if(r&&r.alpha!=null)rot=Math.hypot(r.alpha,r.beta,r.gamma);
+  if(mag>13||rot>420)swing(clamp(Math.max(mag/26,rot/950),.3,1),clamp(yaw/40,-1,1))});
+function swing(power,aim){const t=performance.now();if(t-lastSwing<450)return;lastSwing=t;send({t:'swing',power,aim});flash()}
+// deslizar o dedo
+let ts=null;$('area').addEventListener('pointerdown',e=>{ts={x:e.clientX,y:e.clientY,t:performance.now()}});
+$('area').addEventListener('pointerup',e=>{if(!ts)return;const dx=e.clientX-ts.x,dy=e.clientY-ts.y,dt=Math.max(30,performance.now()-ts.t),d=Math.hypot(dx,dy);ts=null;
+  if(d>40)swing(clamp(d/dt*.6,.3,1),clamp(dx/(innerWidth*.4),-1,1))});
+
+/* ---------- botões ---------- */
+$('enter').addEventListener('click',async()=>{const c=$('code').value.replace(/\D/g,'');if(c.length!==4){$('jmsg').textContent='O código tem 4 números.';return}
+  try{localStorage.setItem('raq_name',$('name').value.trim())}catch(e){}
+  await askSensors();connect(c);
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}});
+$('cal').addEventListener('click',()=>{yaw0=null;$('st').textContent='Calibrado';flash()});
+document.querySelectorAll('#host [data-m]').forEach(b=>b.addEventListener('click',()=>send({t:'mode',m:b.dataset.m})));
+document.querySelectorAll('#host [data-d]').forEach(b=>b.addEventListener('click',()=>send({t:'diff',d:b.dataset.d})));
+$('startB').addEventListener('click',()=>send({t:'start'}));$('menuB').addEventListener('click',()=>send({t:'menu'}));
+}
+</script>
+</body>
+</html>
