@@ -222,12 +222,53 @@ function label(text,sub){const c=document.createElement('canvas');c.width=512;c.
   if(sub){g.font='700 40px "Exo 2",Arial';g.fillStyle='#e6f2ff';wrap(g,sub,256,132,490,46)}
   const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,depthWrite:false,transparent:true,toneMapped:false}));s.renderOrder=20;s.userData.aspect=c.width/c.height;return s}
 function wrap(g,txt,x,y,w,lh){const words=txt.split(' ');let line='',yy=y;for(const wd of words){const t=line?line+' '+wd:wd;if(g.measureText(t).width>w&&line){g.fillText(line,x,yy);line=wd;yy+=lh}else line=t}g.fillText(line,x,yy)}
-targets.forEach(t=>{t.label=label(t.name);scene.add(t.label)});
+targets.forEach(t=>{t.label=label(t.name);t.label.material.depthTest=true;t.label.renderOrder=5;scene.add(t.label)});
 
 /* ---------- nave, câmeras e mira ---------- */
 const rig=new THREE.Object3D();scene.add(rig);const head=new THREE.Object3D();rig.add(head);
 const camMono=new THREE.PerspectiveCamera(70,1,.05,60000);head.add(camMono);
 const camL=new THREE.PerspectiveCamera(120,1,.05,60000),camR=new THREE.PerspectiveCamera(120,1,.05,60000);head.add(camL,camR);
+// cabine: painel embaixo (só aparece ao olhar para baixo) e moldura fina da janela nas bordas
+const panel={c:document.createElement('canvas'),last:0};panel.c.width=1024;panel.c.height=400;panel.t=new THREE.CanvasTexture(panel.c);panel.t.encoding=THREE.sRGBEncoding;
+{const ck=new THREE.Group();rig.add(ck);
+ const hull=new THREE.MeshStandardMaterial({color:0x1b2230,metalness:.5,roughness:.55}),trim=new THREE.MeshStandardMaterial({color:0x5b6a80,metalness:.7,roughness:.3});
+ const con=new THREE.Group();con.position.set(0,-1.15,-.85);con.rotation.x=.68;ck.add(con);
+ const body=new THREE.Mesh(new THREE.BoxGeometry(2.1,.12,.95),hull);con.add(body);
+ const lip=new THREE.Mesh(new THREE.BoxGeometry(2.44,.06,.06),trim);lip.position.set(0,.07,-.47);con.add(lip);
+ const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.7,.664),new THREE.MeshBasicMaterial({map:panel.t,toneMapped:false}));scr.rotation.x=-Math.PI/2;scr.position.set(0,.062,.0);con.add(scr);
+ const sideScr=(x,col)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(.34,.22),new THREE.MeshBasicMaterial({color:col,toneMapped:false,transparent:true,opacity:.85}));m.rotation.x=-Math.PI/2;m.position.set(x,.062,.05);con.add(m);return m};
+ rig.leds=[];for(let i=0;i<10;i++){const l=new THREE.Mesh(new THREE.CircleGeometry(.018,12),new THREE.MeshBasicMaterial({color:[0x4dff6a,0xff4d4d,0x4dc3ff,0xffc94d][i%4],toneMapped:false,transparent:true}));l.rotation.x=-Math.PI/2;l.position.set(-.95+(i%5)*.06+(i>4?1.66:0),.063,-.38);con.add(l);rig.leds.push(l)}
+ const cl=new THREE.PointLight(0x6fc8ff,.6,3);cl.position.set(0,-.9,-.7);ck.add(cl);
+ // moldura da janela: só nas bordas da visão
+ const ribM=new THREE.MeshStandardMaterial({color:0x3a4558,metalness:.7,roughness:.35});
+ for(const az of[-78,78,-118,118]){const a=az*D2R,r=2.4,rib=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,5.5,10),ribM);rib.position.set(Math.sin(a)*r,.3,-Math.cos(a)*r);ck.add(rib)}
+ const top=new THREE.Mesh(new THREE.TorusGeometry(2.4,.025,8,64,Math.PI*1.3),ribM);top.rotation.x=Math.PI/2;top.rotation.z=-Math.PI*.15-Math.PI/2+Math.PI;top.position.y=2.9;ck.add(top);
+ // asas da nave, vistas olhando para os lados
+ for(const sx of[-1,1]){const sh=new THREE.Shape();sh.moveTo(0,0);sh.lineTo(5.2,1.4);sh.lineTo(5.6,2.2);sh.lineTo(0,1.6);sh.lineTo(0,0);
+   const wing=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:true,bevelSize:.03,bevelThickness:.03,bevelSegments:1}),hull);wing.rotation.x=Math.PI/2;wing.scale.x=sx;wing.position.set(sx*1.6,-1.9,-.2);wing.scale.y=.7;ck.add(wing);
+   const stripe=new THREE.Mesh(new THREE.PlaneGeometry(3.4,.09),new THREE.MeshBasicMaterial({color:0x7cc4ff,toneMapped:false}));stripe.rotation.x=-Math.PI/2;stripe.rotation.z=sx*-.26;stripe.position.set(sx*3.4,-1.83,.25);ck.add(stripe);
+   const tip=new THREE.Mesh(new THREE.SphereGeometry(.07,12,8),new THREE.MeshBasicMaterial({color:sx<0?0xff3b3b:0x3bff6a,toneMapped:false}));tip.position.set(sx*7.15,-1.85,1.35);ck.add(tip);(rig.tips=rig.tips||[]).push(tip)}}
+let lastRigPos=null,shipSpeed=0;
+function drawPanel(){const g=panel.c.getContext('2d'),W=1024,H=400;g.fillStyle='#04101c';g.fillRect(0,0,W,H);g.strokeStyle='rgba(124,196,255,.35)';g.lineWidth=3;g.strokeRect(6,6,W-12,H-12);
+  g.fillStyle='#7cc4ff';g.font='700 34px "Exo 2",Arial';g.textBaseline='top';
+  const dest=travel?travel.t.name:(here?here.name:'—');
+  g.fillText(travel?'INDO PARA':'PERTO DE',36,30);g.fillStyle='#fff';g.font='800 64px "Exo 2",Arial';g.fillText(dest,36,70);
+  // velocidade
+  const v=clamp(shipSpeed/900,0,1);g.fillStyle='#7cc4ff';g.font='700 34px "Exo 2",Arial';g.fillText('VELOCIDADE',36,170);
+  g.fillStyle='rgba(255,255,255,.12)';g.fillRect(36,215,520,34);const gr=g.createLinearGradient(36,0,556,0);gr.addColorStop(0,'#3bff9a');gr.addColorStop(.6,'#ffd23b');gr.addColorStop(1,'#ff4d4d');g.fillStyle=gr;g.fillRect(36,215,520*v,34);
+  g.fillStyle='#fff';g.font='800 40px "Exo 2",Arial';g.fillText(Math.round(v*100)+'%',570,210);
+  // progresso da viagem
+  g.fillStyle='#7cc4ff';g.font='700 34px "Exo 2",Arial';g.fillText('VIAGEM',36,280);g.fillStyle='rgba(255,255,255,.12)';g.fillRect(36,325,520,22);
+  const k=travel?clamp((clock.t-travel.start)/travel.dur,0,1):(here?1:0);g.fillStyle='#7cc4ff';g.fillRect(36,325,520*k,22);
+  // radar
+  const cx=850,cy=200,R=150;g.strokeStyle='rgba(124,196,255,.45)';g.lineWidth=2;for(const r of[R,R*.66,R*.33]){g.beginPath();g.arc(cx,cy,r,0,Math.PI*2);g.stroke()}
+  g.beginPath();g.moveTo(cx-R,cy);g.lineTo(cx+R,cy);g.moveTo(cx,cy-R);g.lineTo(cx,cy+R);g.stroke();
+  const sw=(clock.t*1.5)%(Math.PI*2);g.fillStyle='rgba(124,255,176,.18)';g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,R,sw-.5,sw);g.fill();
+  const inv=rig.getWorldQuaternion(new THREE.Quaternion()).invert();
+  for(const t of targets){const d=t.center().clone().sub(rig.position).applyQuaternion(inv);const dist=d.length(),ang=Math.atan2(d.x,-d.z),rr=Math.min(R-8,Math.log10(1+dist)*R/4.6);
+    g.fillStyle=t===here?'#3bff9a':(dwell.t===t?'#ffd23b':'#cfe6ff');g.beginPath();g.arc(cx+Math.sin(ang)*rr,cy-Math.cos(ang)*rr,t===here?9:6,0,Math.PI*2);g.fill()}
+  g.fillStyle='#fff';g.beginPath();g.moveTo(cx,cy-12);g.lineTo(cx-8,cy+8);g.lineTo(cx+8,cy+8);g.fill();
+  panel.t.needsUpdate=true}
 // mira: anel + progresso
 const reticle=new THREE.Group();reticle.position.set(0,0,-50);reticle.scale.setScalar(50/3);head.add(reticle);
 const retBase=new THREE.Mesh(new THREE.RingGeometry(.035,.045,40),new THREE.MeshBasicMaterial({color:0xcfe9ff,transparent:true,opacity:.7,depthTest:false,toneMapped:false}));retBase.renderOrder=30;reticle.add(retBase);
@@ -381,6 +422,9 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;clock.t+=dt;
   if(!mode){yaw=Math.sin(clock.t*.05)*.5;pitch=0}
   if(devQ&&mode&&(mode==='vr'||(!drag&&yaw===0&&pitch===0)))head.quaternion.copy(yawFix).multiply(devQ);else head.quaternion.setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));
   if(!$('menu').hidden){}else updateNav(dt);
+  if(lastRigPos){shipSpeed=lerp(shipSpeed,rig.position.distanceTo(lastRigPos)/Math.max(dt,1e-3),.1)}lastRigPos=rig.position.clone();
+  if(clock.t-panel.last>.2){panel.last=clock.t;drawPanel()}
+  if(rig.tips)rig.tips.forEach((m,i)=>m.visible=Math.sin(clock.t*4+i*3)>0);
   updateExtras(dt);updateWarp();
   const eye=head.getWorldPosition(new V3());window._sky.position.copy(eye);window._stars.position.copy(eye);updateLabels(eye);
   if(mode!=='vr'){renderer.setRenderTarget(null);renderer.render(scene,camMono)}
