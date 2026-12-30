@@ -53,7 +53,7 @@ label b{color:var(--acc)}
       <label>Largura da tela do celular (mm) <b id="scrv"></b><input id="scr" type="range" min="100" max="140" step="1"></label>
     </details>
     <p class="small" id="diag">Sensor de movimento: verificando...</p>
-    <p class="small">Para pausar ou sair, tire o óculos e toque na tela. Mapas dos planetas: Solar System Scope (CC BY 4.0). Fotos de satélite: Powered by Esri — World Imagery (Esri, Maxar, Earthstar Geographics e comunidade GIS); reserva: Sentinel-2 cloudless por EOX (CC BY-NC-SA 4.0).</p>
+    <p class="small">Para pausar ou sair, tire o óculos e toque na tela. Mapas dos planetas: Solar System Scope (CC BY 4.0). Fotos de satélite: Powered by Esri — World Imagery (Esri, Maxar, Earthstar Geographics e comunidade GIS); reserva: Sentinel-2 cloudless por EOX (CC BY-NC-SA 4.0). Relevo: Terrain Tiles (AWS Open Data / Mapzen; SRTM, GMTED e outros).</p>
   </div>
 </div>
 
@@ -551,18 +551,33 @@ worlds.city=(()=>{const sc=new THREE.Scene();sc.background=new THREE.Color(0xa9c
   const btn=makeButton('VOLTAR AO ESPAÇO','rgba(20,60,120,.88)');btn.scale.set(18,18*150/512,1);btn.position.set(0,22,-50);rg.add(btn);w.gaze.push({pos:()=>btn.getWorldPosition(new V3()),ang:6*D2R,run:()=>goWorld('space')});
   let info=null,credit=null,bound=600,city=null,fails=0,fine=new Map(),fineT=0;
   const loader=new THREE.TextureLoader();loader.setCrossOrigin('anonymous');
+  // ---- relevo 3D: elevação Terrarium (AWS Open Data), zoom 12, 4x4 em volta da cidade
+  const DEM='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/',EXAG=1.25;let dem=null,pend=[];
+  function loadDem(c){dem=null;const z=12,t=tileXY(c.lat,c.lon,z),tx0=Math.floor(t.x)-2,ty0=Math.floor(t.y)-2,N=4,cv=document.createElement('canvas');cv.width=cv.height=256*N;
+    const g=cv.getContext('2d');let left=N*N;const my=city;
+    for(let i=0;i<N;i++)for(let j=0;j<N;j++){const im=new Image();im.crossOrigin='anonymous';
+      im.onload=()=>{g.drawImage(im,i*256,j*256);if(--left===0)fin()};im.onerror=()=>{if(--left===0)fin()};im.src=DEM+z+'/'+(tx0+i)+'/'+(ty0+j)+'.png'}
+    function fin(){if(city!==my)return;let d;try{d=g.getImageData(0,0,cv.width,cv.height).data}catch(e){return}
+      const W=cv.width,H=new Float32Array(W*W);for(let k=0;k<W*W;k++){const r=d[k*4],gg=d[k*4+1],b=d[k*4+2];H[k]=r*256+gg+b/256-32768}
+      dem={W,H,tx0,ty0,t,size:tileSize(z)};for(const m of pend)bend(m);pend=[]}}
+  // altura (unidades de 10 m) num ponto do mundo
+  function hAt(x,zz){if(!dem)return 0;const gx=(dem.t.x+x/dem.size-dem.tx0)*256,gy=(dem.t.y+zz/dem.size-dem.ty0)*256,W=dem.W;
+    if(gx<0||gy<0||gx>=W-1||gy>=W-1)return 0;const x0=gx|0,y0=gy|0,fx=gx-x0,fy=gy-y0,H=dem.H,i=y0*W+x0;
+    const v=(H[i]*(1-fx)+H[i+1]*fx)*(1-fy)+(H[i+W]*(1-fx)+H[i+W+1]*fx)*fy;return Math.max(0,v)*EXAG/10}
+  function bend(m){if(!dem){pend.push(m);return}const p=m.geometry.attributes.position;
+    for(let k=0;k<p.count;k++)p.setZ(k,hAt(m.position.x+p.getX(k),m.position.z-p.getY(k)));p.needsUpdate=true;m.geometry.computeBoundingSphere()}
   function tileXY(lat,lon,z){const n=2**z,x=(lon+180)/360*n,y=(1-Math.log(Math.tan(lat*D2R)+1/Math.cos(lat*D2R))/Math.PI)/2*n;return{x,y}}
   function tileSize(z){return 40075016.686*Math.cos(city.lat*D2R)/2**z/10}
   // carrega um quadradinho de foto: primeiro Esri (nítido); se falhar e houver reserva, usa EOX
   function tile(z,X,Y,y0,solid){const t=tileXY(city.lat,city.lon,z),size=tileSize(z);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.MeshBasicMaterial({color:0x6f7f74}));m.rotation.x=-Math.PI/2;
-    m.position.set((X+.5-t.x)*size,y0,(Y+.5-t.y)*size);m.visible=!!solid;ground.add(m);
+    const seg=z>=17?8:z>=15?16:48;const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size,seg,seg),new THREE.MeshBasicMaterial({color:0x6f7f74}));m.rotation.x=-Math.PI/2;
+    m.position.set((X+.5-t.x)*size,y0,(Y+.5-t.y)*size);m.visible=!!solid;ground.add(m);bend(m);
     const ok=tx2=>{if(!m.parent){tx2.dispose();return}tx2.encoding=THREE.sRGBEncoding;tx2.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());m.material.map=tx2;m.material.color.set(0xffffff);m.material.needsUpdate=true;m.visible=true};
     const eox=()=>loader.load(TILE+z+'/'+Y+'/'+X+'.jpg',ok,undefined,()=>{fails++;if(fails===12)showInfo(city.n,'Não consegui baixar a foto de satélite. Confira a internet.')});
     loader.load(ESRI+z+'/'+Y+'/'+X+'?token='+ESRI_KEY,ok,undefined,()=>{if(z<=14)eox();else fails++});
     return m}
-  function clear(){while(ground.children.length){const m=ground.children.pop();m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose()}fine.clear()}
-  function build(c){city=c;clear();fails=0;
+  function clear(){while(ground.children.length){const m=ground.children.pop();m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose()}fine.clear();pend=[]}
+  function build(c){city=c;clear();fails=0;loadDem(c);
     const layer=(z,N,y0,solid)=>{const t=tileXY(c.lat,c.lon,z),tx=Math.floor(t.x),ty=Math.floor(t.y);
       for(let i=-N/2;i<N/2;i++)for(let j=-N/2;j<N/2;j++)tile(z,tx+i,ty+j,y0,solid);return tileSize(z)*N/2};
     layer(12,4,-3,true);bound=layer(15,8,-1.5,false)*.85;fineT=0;updFine(true)}
@@ -578,6 +593,8 @@ worlds.city=(()=>{const sc=new THREE.Scene();sc.background=new THREE.Color(0xa9c
     // olhando para baixo, a nave desliza para onde a cabeça aponta
     const f=headForward(new V3());if(f.y<-.45){const h=new V3(f.x,0,f.z);const l=h.length();if(l>.15){h.normalize();const sp=Math.min(1,(l-.15)*2.2)*14;rg.position.addScaledVector(h,sp*dt)}}
     fineT+=dt;if(fineT>.5){fineT=0;updFine()}
+    {let hm=0;for(let a=0;a<6;a++)hm=Math.max(hm,hAt(rg.position.x+Math.cos(a)*15,rg.position.z+Math.sin(a)*15));hm=Math.max(hm,hAt(rg.position.x,rg.position.z));
+     const want=Math.max(CITY_H,hm+45);rg.position.y+=(want-rg.position.y)*Math.min(1,dt*1.5)}
     rg.position.x=clamp(rg.position.x,-bound,bound);rg.position.z=clamp(rg.position.z,-bound,bound)};
   return w})();
 worlds.space={scene,rig,enter:()=>{}};
