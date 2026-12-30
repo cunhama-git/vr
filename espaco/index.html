@@ -217,9 +217,9 @@ extras.ufo={next:rnd(40,80),t:-1,dur:0,a:null,b:null};
 const shooting=[];for(let i=0;i<3;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:glowTex([[0,'rgba(255,255,255,1)'],[1,'rgba(255,255,255,0)']]),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));m.visible=false;scene.add(m);shooting.push({m,t:-1,next:rnd(5,20)})}
 
 /* ---------- etiquetas ---------- */
-function label(text,sub){const c=document.createElement('canvas');c.width=512;c.height=sub?220:110;const g=c.getContext('2d');
+function label(text,sub){const c=document.createElement('canvas');c.width=512;c.height=sub?260:110;const g=c.getContext('2d');
   g.font='800 64px "Exo 2",Arial';g.textAlign='center';g.textBaseline='middle';g.shadowColor='rgba(0,0,0,.9)';g.shadowBlur=10;g.fillStyle='#fff';g.fillText(text,256,52);
-  if(sub){g.font='600 30px "Exo 2",Arial';g.fillStyle='#cfe6ff';wrap(g,sub,256,128,470,36)}
+  if(sub){g.font='700 40px "Exo 2",Arial';g.fillStyle='#e6f2ff';wrap(g,sub,256,132,490,46)}
   const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,depthWrite:false,transparent:true,toneMapped:false}));s.renderOrder=20;s.userData.aspect=c.width/c.height;return s}
 function wrap(g,txt,x,y,w,lh){const words=txt.split(' ');let line='',yy=y;for(const wd of words){const t=line?line+' '+wd:wd;if(g.measureText(t).width>w&&line){g.fillText(line,x,yy);line=wd;yy+=lh}else line=t}g.fillText(line,x,yy)}
 targets.forEach(t=>{t.label=label(t.name);scene.add(t.label)});
@@ -228,21 +228,13 @@ targets.forEach(t=>{t.label=label(t.name);scene.add(t.label)});
 const rig=new THREE.Object3D();scene.add(rig);const head=new THREE.Object3D();rig.add(head);
 const camMono=new THREE.PerspectiveCamera(70,1,.05,60000);head.add(camMono);
 const camL=new THREE.PerspectiveCamera(120,1,.05,60000),camR=new THREE.PerspectiveCamera(120,1,.05,60000);head.add(camL,camR);
-// cabine (presa à nave, não à cabeça)
-{const ck=new THREE.Group();rig.add(ck);const dark=new THREE.MeshStandardMaterial({color:0x151b26,metalness:.2,roughness:.85}),edge=new THREE.MeshStandardMaterial({color:0x2c3646,metalness:.6,roughness:.4});
- const dash=new THREE.Mesh(new THREE.BoxGeometry(3.4,.5,1),dark);dash.position.set(0,-1.05,-1.4);dash.rotation.x=-.35;ck.add(dash);
- for(const s of[-1,1]){const p=new THREE.Mesh(new THREE.BoxGeometry(.12,3,.12),edge);p.position.set(s*1.5,.1,-1.35);p.rotation.z=s*.32;ck.add(p)}
- const top=new THREE.Mesh(new THREE.BoxGeometry(3.4,.12,.12),edge);top.position.set(0,1.25,-1.35);ck.add(top);
- const scr=(w,h,x,y,col)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:col,toneMapped:false,transparent:true,opacity:.9}));m.position.set(x,y,-1.08);m.rotation.x=-.35;ck.add(m);return m};
- scr(.34,.12,-.62,-.86,0x1ee3c8);scr(.34,.12,.62,-.86,0xffb000);rig.leds=[];for(let i=0;i<9;i++)rig.leds.push(scr(.035,.035,-.16+i*.04,-.88,[0x4dff6a,0xff4d4d,0x4dc3ff][i%3]));
- const cl=new THREE.PointLight(0x4dc3ff,.5,4);cl.position.set(0,-.5,-1);ck.add(cl)}
 // mira: anel + progresso
-const reticle=new THREE.Group();reticle.position.set(0,0,-3);head.add(reticle);
+const reticle=new THREE.Group();reticle.position.set(0,0,-50);reticle.scale.setScalar(50/3);head.add(reticle);
 const retBase=new THREE.Mesh(new THREE.RingGeometry(.035,.045,40),new THREE.MeshBasicMaterial({color:0xcfe9ff,transparent:true,opacity:.7,depthTest:false,toneMapped:false}));retBase.renderOrder=30;reticle.add(retBase);
 const retProg=new THREE.Mesh(new THREE.RingGeometry(.05,.07,40,1,Math.PI/2,0.0001),new THREE.MeshBasicMaterial({color:0x7cffb0,transparent:true,depthTest:false,toneMapped:false,side:THREE.DoubleSide}));retProg.renderOrder=31;reticle.add(retProg);
 function setProg(p){retProg.geometry.dispose();retProg.geometry=new THREE.RingGeometry(.05,.07,40,1,Math.PI/2,-Math.max(.0001,p)*Math.PI*2)}
 let factSprite=null;
-function showFact(t){if(factSprite){rig.remove(factSprite);factSprite=null}if(!t)return;factSprite=label(t.name,t.fact);factSprite.position.set(0,-.62,-3);factSprite.scale.set(1.5,1.5/factSprite.userData.aspect,1);rig.add(factSprite);factSprite.userData.t0=clock.t}
+function showFact(t){if(factSprite){rig.remove(factSprite);factSprite=null}if(!t)return;factSprite=label(t.name,t.fact);factSprite.position.set(0,-12,-50);factSprite.scale.set(38,38/factSprite.userData.aspect,1);rig.add(factSprite);factSprite.userData.t0=clock.t}
 // rastro de velocidade
 const warp=[];{const g=new THREE.BufferGeometry(),n=260,p=new Float32Array(n*6);g.setAttribute('position',new THREE.BufferAttribute(p,3));const m=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xbfe2ff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));m.frustumCulled=false;rig.add(m);warp.mesh=m;
  for(let i=0;i<n;i++)warp.push({x:rnd(-30,30),y:rnd(-30,30),z:rnd(-120,10)});warp.forEach((w,i)=>{if(Math.hypot(w.x,w.y)<4){w.x+=6*Math.sign(w.x||1)}})}
@@ -337,7 +329,7 @@ function updateNav(dt){
 
 /* ---------- etiquetas e surpresas por quadro ---------- */
 function updateLabels(eye){for(const t of targets){const lb=t.label;if(t===here||travel){lb.visible=false;continue}lb.visible=true;
-  const c=t.center(),d=c.distanceTo(eye);lb.position.copy(c).addScaledVector(UP,t.radius*1.35);const s=d*.22;lb.scale.set(s,s/lb.userData.aspect,1);
+  const c=t.center(),d=c.distanceTo(eye);lb.position.copy(c).addScaledVector(UP,t.radius*1.35);const s=d*.3;lb.scale.set(s,s/lb.userData.aspect,1);
   lb.material.opacity=dwell.t===t?1:.75}}
 function updateExtras(dt){const t=clock.t;
   // estação espacial
