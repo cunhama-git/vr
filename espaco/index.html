@@ -53,7 +53,7 @@ label b{color:var(--acc)}
       <label>Largura da tela do celular (mm) <b id="scrv"></b><input id="scr" type="range" min="100" max="140" step="1"></label>
     </details>
     <p class="small" id="diag">Sensor de movimento: verificando...</p>
-    <p class="small">Para pausar ou sair, tire o óculos e toque na tela. Mapas dos planetas: Solar System Scope (CC BY 4.0). Fotos de satélite: Sentinel-2 cloudless por EOX IT Services (dados Copernicus Sentinel, CC BY-NC-SA 4.0).</p>
+    <p class="small">Para pausar ou sair, tire o óculos e toque na tela. Mapas dos planetas: Solar System Scope (CC BY 4.0). Fotos de satélite: Powered by Esri — World Imagery (Esri, Maxar, Earthstar Geographics e comunidade GIS); reserva: Sentinel-2 cloudless por EOX (CC BY-NC-SA 4.0).</p>
   </div>
 </div>
 
@@ -541,26 +541,43 @@ worlds.mars=surfaceWorld({name:'Marte',fact:'O céu de Marte é cor de caramelo 
 
 /* ---- mundo: cidade vista do alto ---- */
 const TILE='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/';
-worlds.city=(()=>{const sc=new THREE.Scene();sc.background=new THREE.Color(0xa9cfee);sc.fog=new THREE.Fog(0xb9d8f0,900,3400);
+const ESRI_KEY='AAPTalBehM4xCX_bPM0b_RK7lAA..NYtuJvBO2-qyanLl5zluNIeEfdqLtCcLv9CkpQ3tmMsKYqkipF7_n3fofAqJWYv16gfIFq2y-qsNHwyXXI4fO0CEaoBe2PhEPGlb54mMoOQ2A75qixiTLpDUxlRH3zwhEKQtEclkpWAooI7Uzhi36sstIqpb2x6lFXL6vvT2waSTbPRUTj_zcZq40HKXyL5JAUCbj_8SrjLSYYXKB_hE_e-EMmOWj764g43TnJ3XbCjRCil5_bWLxA..AT1_G3gZWMhs';
+const ESRI='https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/';
+const CITY_H=80;// altura da nave sobre a cidade (1 unidade = 10 m → 800 m)
+worlds.city=(()=>{const sc=new THREE.Scene();sc.background=new THREE.Color(0xa9cfee);sc.fog=new THREE.Fog(0xb9d8f0,700,3000);
   makeSky(sc,0x3d7fd6,0xbfdcf5,0x9ab7cc,0);sc.add(new THREE.HemisphereLight(0xffffff,0x88aacc,1.1));
-  const rg=new THREE.Object3D();rg.position.set(0,250,0);sc.add(rg);const ground=new THREE.Group();sc.add(ground);
+  const rg=new THREE.Object3D();rg.position.set(0,CITY_H,0);sc.add(rg);const ground=new THREE.Group();sc.add(ground);
   const w={scene:sc,rig:rg,gaze:[]};
   const btn=makeButton('VOLTAR AO ESPAÇO','rgba(20,60,120,.88)');btn.scale.set(18,18*150/512,1);btn.position.set(0,22,-50);rg.add(btn);w.gaze.push({pos:()=>btn.getWorldPosition(new V3()),ang:6*D2R,run:()=>goWorld('space')});
-  let info=null,credit=null,bound=600;
+  let info=null,credit=null,bound=600,city=null,fails=0,fine=new Map(),fineT=0;
+  const loader=new THREE.TextureLoader();loader.setCrossOrigin('anonymous');
   function tileXY(lat,lon,z){const n=2**z,x=(lon+180)/360*n,y=(1-Math.log(Math.tan(lat*D2R)+1/Math.cos(lat*D2R))/Math.PI)/2*n;return{x,y}}
-  function build(c){while(ground.children.length){const m=ground.children.pop();m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose()}
-    const cos=Math.cos(c.lat*D2R),loader=new THREE.TextureLoader();loader.setCrossOrigin('anonymous');let fails=0;
-    const layer=(z,N,y0)=>{const t=tileXY(c.lat,c.lon,z),tx=Math.floor(t.x),ty=Math.floor(t.y),size=40075016.686*cos/2**z/10;// 1 unidade = 10 m
-      for(let i=-N/2;i<N/2;i++)for(let j=-N/2;j<N/2;j++){const X=tx+i,Y=ty+j;const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.MeshBasicMaterial({color:0x6f7f74}));m.rotation.x=-Math.PI/2;
-        m.position.set((X+.5-t.x)*size,y0,(Y+.5-t.y)*size);ground.add(m);
-        loader.load(TILE+z+'/'+Y+'/'+X+'.jpg',tx2=>{tx2.encoding=THREE.sRGBEncoding;tx2.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());m.material.map=tx2;m.material.color.set(0xffffff);m.material.needsUpdate=true},undefined,()=>{fails++;if(fails===12)showInfo(c.n,'Não consegui baixar a foto de satélite. Confira a internet.')})}return size*N/2};
-    bound=layer(14,8,0)*.85;layer(11,4,-3)}
+  function tileSize(z){return 40075016.686*Math.cos(city.lat*D2R)/2**z/10}
+  // carrega um quadradinho de foto: primeiro Esri (nítido); se falhar e houver reserva, usa EOX
+  function tile(z,X,Y,y0,solid){const t=tileXY(city.lat,city.lon,z),size=tileSize(z);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.MeshBasicMaterial({color:0x6f7f74}));m.rotation.x=-Math.PI/2;
+    m.position.set((X+.5-t.x)*size,y0,(Y+.5-t.y)*size);m.visible=!!solid;ground.add(m);
+    const ok=tx2=>{if(!m.parent){tx2.dispose();return}tx2.encoding=THREE.sRGBEncoding;tx2.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());m.material.map=tx2;m.material.color.set(0xffffff);m.material.needsUpdate=true;m.visible=true};
+    const eox=()=>loader.load(TILE+z+'/'+Y+'/'+X+'.jpg',ok,undefined,()=>{fails++;if(fails===12)showInfo(city.n,'Não consegui baixar a foto de satélite. Confira a internet.')});
+    loader.load(ESRI+z+'/'+Y+'/'+X+'?token='+ESRI_KEY,ok,undefined,()=>{if(z<=14)eox();else fails++});
+    return m}
+  function clear(){while(ground.children.length){const m=ground.children.pop();m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose()}fine.clear()}
+  function build(c){city=c;clear();fails=0;
+    const layer=(z,N,y0,solid)=>{const t=tileXY(c.lat,c.lon,z),tx=Math.floor(t.x),ty=Math.floor(t.y);
+      for(let i=-N/2;i<N/2;i++)for(let j=-N/2;j<N/2;j++)tile(z,tx+i,ty+j,y0,solid);return tileSize(z)*N/2};
+    layer(12,4,-3,true);bound=layer(15,8,-1.5,false)*.85;fineT=0;updFine(true)}
+  // fotos bem nítidas (zoom 17) só em volta da nave, carregadas conforme ela anda
+  function updFine(force){const z=17,t=tileXY(city.lat,city.lon,z),size=tileSize(z);
+    const cx=Math.floor(t.x+rg.position.x/size),cy=Math.floor(t.y+rg.position.z/size),R=5,keep=new Set();
+    for(let i=-R;i<=R;i++)for(let j=-R;j<=R;j++){const X=cx+i,Y=cy+j,k=X+','+Y;keep.add(k);if(!fine.has(k))fine.set(k,tile(z,X,Y,0,false))}
+    for(const [k,m] of fine)if(!keep.has(k)){const dx=+k.split(',')[0]-cx,dy=+k.split(',')[1]-cy;if(Math.abs(dx)>R+3||Math.abs(dy)>R+3){ground.remove(m);m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose();fine.delete(k)}}}
   function showInfo(n,f){if(info)rg.remove(info);info=label(n,f);info.position.set(0,9,-50);info.scale.set(36,36/info.userData.aspect,1);rg.add(info);w.t0=clock.t}
-  w.enter=c=>{rg.position.set(0,250,0);rg.rotation.set(0,0,0);build(c);showInfo(c.n,c.f+' Olhe para baixo para passear.');
-    if(!credit){credit=label('Satélite: Sentinel-2 cloudless (EOX), dados Copernicus');credit.scale.set(12,12/credit.userData.aspect,1);credit.position.set(0,-40,-40);credit.material.opacity=.7;rg.add(credit)}};
+  w.enter=c=>{rg.position.set(0,CITY_H,0);rg.rotation.set(0,0,0);build(c);showInfo(c.n,c.f+' Olhe para baixo para passear.');
+    if(!credit){credit=label('Powered by Esri · Imagens: Esri, Maxar, Earthstar Geographics');credit.scale.set(12,12/credit.userData.aspect,1);credit.position.set(0,-40,-40);credit.material.opacity=.7;rg.add(credit)}};
   w.update=dt=>{gazeUpdate(w.gaze,dt);const a=clock.t-(w.t0||0);if(info)info.material.opacity=a<12?1:Math.max(0,1-(a-12)/2);
     // olhando para baixo, a nave desliza para onde a cabeça aponta
-    const f=headForward(new V3());if(f.y<-.45){const h=new V3(f.x,0,f.z);const l=h.length();if(l>.15){h.normalize();const sp=Math.min(1,(l-.15)*2.2)*22;rg.position.addScaledVector(h,sp*dt)}}
+    const f=headForward(new V3());if(f.y<-.45){const h=new V3(f.x,0,f.z);const l=h.length();if(l>.15){h.normalize();const sp=Math.min(1,(l-.15)*2.2)*14;rg.position.addScaledVector(h,sp*dt)}}
+    fineT+=dt;if(fineT>.5){fineT=0;updFine()}
     rg.position.x=clamp(rg.position.x,-bound,bound);rg.position.z=clamp(rg.position.z,-bound,bound)};
   return w})();
 worlds.space={scene,rig,enter:()=>{}};
