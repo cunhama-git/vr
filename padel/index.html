@@ -218,7 +218,8 @@ const hist=[];
 const loader=new THREE.GLTFLoader(),tpl={};
 function loadTpl(name,file){return new Promise((ok,bad)=>loader.load(file,gl=>{tpl[name]=gl;ok()},undefined,bad))}
 const chars=[];
-function makeChar(name,shirt,pants,skin){const gl=tpl[name],m=THREE.SkeletonUtils.clone(gl.scene);
+function makeChar(name,shirt,pants,skin){const _c=makeChar0(name,shirt,pants,skin);if(Q==='tv')lite(_c.m,true);return _c}
+function makeChar0(name,shirt,pants,skin){const gl=tpl[name],m=THREE.SkeletonUtils.clone(gl.scene);
   const box=new THREE.Box3().setFromObject(gl.scene),h=box.max.y-box.min.y;m.scale.setScalar(1.78/h);
   m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;const mats=Array.isArray(o.material)?o.material:[o.material];
     const nm=mats.map(mt=>{mt=mt.clone();mt.roughness=.75;mt.metalness=0;
@@ -387,17 +388,46 @@ function drawPlayers(){$('players').innerHTML=players.length?'':'<span style="co
   players.forEach(p=>{const c=document.createElement('span');c.className='chip';const i=document.createElement('i');i.style.background=p.color;i.textContent=p.num;c.append(i,document.createTextNode(p.name));$('players').append(c)});drawLobby()}
 document.querySelectorAll('#modes button').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.m;drawLobby()}));
 document.querySelectorAll('#diffs button').forEach(b=>b.addEventListener('click',()=>{diff=b.dataset.d;drawLobby()}));
-$('start').addEventListener('click',startGame);$('hqB').addEventListener('click',()=>setHQ(!hq));$('back').addEventListener('click',toLobby);
+$('start').addEventListener('click',startGame);$('hqB').addEventListener('click',()=>setQ({alta:'leve',leve:'tv',tv:'alta'}[Q],true));$('back').addEventListener('click',toLobby);
 
 /* ================= laço ================= */
-let hq=true;try{hq=localStorage.getItem('padel_hq')!=='0'}catch(e){}
+// qualidade: 'alta' (completo), 'leve' ou 'tv' (bem leve, para navegador de Smart TV)
+let Q='alta',qManual=false;try{const v=localStorage.getItem('padel_q');if(v){Q=v;qManual=true}else if(localStorage.getItem('padel_hq')==='0')Q='leve'}catch(e){}
+let hq=Q==='alta';
 const composer=new THREE.EffectComposer(renderer);composer.addPass(new THREE.RenderPass(scene,cam));
 const bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.45,.5,.82);composer.addPass(bloom);
 const vig=new THREE.ShaderPass(THREE.VignetteShader);vig.uniforms.offset.value=.95;vig.uniforms.darkness.value=1.05;composer.addPass(vig);
 const fxaa=new THREE.ShaderPass(THREE.FXAAShader);composer.addPass(fxaa);
-function setHQ(v){hq=v;renderer.shadowMap.enabled=true;key.castShadow=v;try{localStorage.setItem('padel_hq',v?'1':'0')}catch(e){}$('hqB').textContent=v?'Gráfico: completo':'Gráfico: leve';resize()}
-function resize(){const w=innerWidth,h=innerHeight,pr=renderer.getPixelRatio();renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*pr),1/(h*pr))}addEventListener('resize',resize);
+const spotsL=[],decor=[],envTex=scene.environment;
+scene.traverse(o=>{if(o.isSpotLight)spotsL.push(o);else if(o.isMesh&&o.parent===scene&&o.position.y>10.5)decor.push(o)});
+// troca os materiais "realistas" por materiais simples (muito mais leves)
+const liteCache=new Map();
+function lite(root,on){root.traverse(o=>{if(!o.isMesh||o===ball)return;const u=o.userData;
+  if(on){if(!u.std){u.std=o.material;const cv=mt=>{if(!mt.isMeshStandardMaterial)return mt;if(liteCache.has(mt))return liteCache.get(mt);const l=new THREE.MeshLambertMaterial({color:mt.color,map:mt.map,emissive:mt.emissive,emissiveIntensity:mt.emissiveIntensity,emissiveMap:mt.emissiveMap,
+      transparent:mt.transparent,opacity:mt.opacity,side:mt.side,alphaTest:mt.alphaTest,depthWrite:mt.depthWrite,skinning:mt.skinning||o.isSkinnedMesh,vertexColors:mt.vertexColors});liteCache.set(mt,l);return l};
+      u.lite=Array.isArray(o.material)?o.material.map(cv):cv(o.material)}o.material=u.lite}
+  else if(u.std)o.material=u.std})}
+// modo TV: junta as peças paradas do ginásio em poucos blocos (bem menos trabalho para a TV)
+let merged=null;
+function mergeStatic(){merged={meshes:[],hidden:[]};const groups=new Map();
+  scene.updateMatrixWorld(true);
+  for(const o of scene.children){if(!o.isMesh||o.isSkinnedMesh||o===ball||!o.visible||Array.isArray(o.material))continue;const mt=o.material;if(mt.transparent)continue;
+    const g=o.geometry;if(!g.attributes.position||!g.attributes.normal||!g.attributes.uv)continue;if(!groups.has(mt))groups.set(mt,[]);groups.get(mt).push(o)}
+  for(const [mt,list] of groups){if(list.length<2)continue;let n=0;const parts=list.map(o=>{const g=(o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone());g.applyMatrix4(o.matrixWorld);n+=g.attributes.position.count;return g});
+    const P=new Float32Array(n*3),N=new Float32Array(n*3),U=new Float32Array(n*2);let k=0;
+    for(const g of parts){P.set(g.attributes.position.array,k*3);N.set(g.attributes.normal.array,k*3);U.set(g.attributes.uv.array,k*2);k+=g.attributes.position.count;g.dispose()}
+    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(P,3));G.setAttribute('normal',new THREE.BufferAttribute(N,3));G.setAttribute('uv',new THREE.BufferAttribute(U,2));
+    const m=new THREE.Mesh(G,mt);m.matrixAutoUpdate=false;scene.add(m);merged.meshes.push(m);for(const o of list){o.visible=false;merged.hidden.push(o)}}}
+function showMerged(on){if(on&&!merged)mergeStatic();if(!merged)return;for(const m of merged.meshes)m.visible=on;for(const o of merged.hidden)o.visible=!on}
+function setQ(q,manual){Q=q;hq=q==='alta';const tv=q==='tv';
+  renderer.shadowMap.enabled=!tv;key.castShadow=hq;for(const l of spotsL)l.visible=q==='alta';for(const d of decor)d.visible=!tv;
+  scene.environment=tv?null:envTex;if(!tv)showMerged(false);lite(scene,tv);if(tv)showMerged(true);
+  if(manual){qManual=true;try{localStorage.setItem('padel_q',q)}catch(e){}}
+  $('hqB').textContent={alta:'Gráfico: completo',leve:'Gráfico: leve',tv:'Gráfico: modo TV'}[q];resize()}
+function setHQ(v){setQ(v?'alta':'leve')}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(Q==='alta'?Math.min(devicePixelRatio||1,2):Q==='leve'?1:Math.min(1,540/h));const pr=renderer.getPixelRatio();renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*pr),1/(h*pr))}addEventListener('resize',resize);
 let last=performance.now();
+let fr=0;const pf={n:0,t:-2};
 function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;now+=dt;
   if(seg){if(now>=seg.t0+seg.dur&&!seg.ended){seg.ended=true;ball.position.copy(at(seg,seg.t0+seg.dur));const cb=seg.onEnd;if(cb)cb();else seg=null}
     if(seg&&!seg.ended)ball.position.copy(at(seg,now))}
@@ -411,7 +441,9 @@ function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;now+=dt;
     if(s.kind==='cpu'){const d=s.target.clone().sub(s.pos),m=d.length(),st=6*dt;if(m>st)d.multiplyScalar(st/m);s.pos.add(d);s.char.m.position.copy(s.pos);
       if(!s.char.busy&&state!=='over'){play(s.char,m>.04?'run':'idle')}}
     else{s.pos.lerp(s.target,Math.min(1,dt*6))}}
-  for(const c of chars)c.mixer.update(dt);
+  fr++;if(Q!=='tv'||fr%2===0)for(const c of chars)c.mixer.update(Q==='tv'?dt*2:dt);
+  // se estiver lento, liga o modo TV sozinho
+  if(!qManual&&Q!=='tv'){pf.n++;pf.t+=dt;if(pf.t<0)pf.n=0;if(pf.t>4){if(pf.n/pf.t<30){setQ(Q==='alta'?'leve':'tv');say(Q==='tv'?'Modo TV ligado (jogo mais leve)':'Gráfico leve ligado')}pf.n=0;pf.t=0}}
   // câmera em primeira pessoa
   if(state==='lobby'){const a=now*.07;cam.position.set(Math.sin(a)*14,4.5,Math.cos(a)*16);cam.lookAt(0,1,0)}
   else{const hs=slots.filter(s=>s.kind==='human');let tx=0;
@@ -427,7 +459,7 @@ function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;now+=dt;
   if(now>msgT)$('msg').style.opacity=0;
   updateCrowd(now);if(hq)composer.render();else renderer.render(scene,cam);requestAnimationFrame(frame)}
 window._st=()=>JSON.stringify({state,score,inc:incoming&&{arr:+(incoming.arrival-now).toFixed(2),k:incoming.slot.kind,done:incoming.done}});
-drawJoin();startPeer();setHQ(hq);requestAnimationFrame(frame);
+drawJoin();startPeer();setQ(Q);window._scene=scene;window._gfx=()=>({mg:merged&&merged.meshes.length,hid:merged&&merged.hidden.length,Q,pr:renderer.getPixelRatio(),calls:renderer.info.render.calls});requestAnimationFrame(frame);
 Promise.all([loadTpl('m','lib/Casual_Male.gltf'),loadTpl('f','lib/Casual2_Female.gltf')]).then(()=>{$('start').disabled=false;$('start').textContent='Começar';drawPlayers()}).catch(()=>{$('start').textContent='Erro ao carregar'});
 addEventListener('pointerdown',audio,{once:true});
 }
