@@ -76,21 +76,27 @@ let sendFn=null,me=null,lastSend=0,yaw0=null,yaw=0,pitch=0,lastSwing=0,sensorOk=
 function send(m){try{sendFn&&sendFn(m)}catch(e){}}
 
 /* ---------- conexão ---------- */
-function connect(code){
+let CID='';try{CID=localStorage.getItem('raq_cid')||'';if(!CID){CID=Math.random().toString(36).slice(2,10);localStorage.setItem('raq_cid',CID)}}catch(e){CID=Math.random().toString(36).slice(2,10)}
+let curCode=null,retryT=null,peerObj=null;
+function retry(){if(retryT)return;$('st').textContent='Conexão caiu — reconectando...';retryT=setTimeout(()=>{retryT=null;connect(curCode)},1500)}
+function connect(code){curCode=code;
   const myId=Math.random().toString(36).slice(2,10);
   // mesma máquina (testes)
   try{const bc=new BroadcastChannel('padel-'+code);bc.onmessage=e=>{if(e.data&&e.data.to===myId)onMsg(e.data.d)};
     if(!window.Peer){sendFn=d=>bc.postMessage({from:myId,d});hello();return}}catch(e){}
   if(!window.Peer){$('jmsg').textContent='Sem internet para conectar.';return}
   $('jmsg').textContent='Conectando...';
-  const peer=new Peer({debug:0});
+  try{peerObj&&peerObj.destroy()}catch(e){}
+  const peer=new Peer({debug:0});peerObj=peer;
   peer.on('open',()=>{const c=peer.connect('padelvr-'+code,{reliable:true});
-    const to=setTimeout(()=>{if(!c.open)$('jmsg').textContent='Não achei a tela com esse código. Confira o número.'},8000);
+    const to=setTimeout(()=>{if(!c.open){if(me)retry();else $('jmsg').textContent='Não achei a tela com esse código. Confira o número.'}},8000);
     c.on('open',()=>{clearTimeout(to);sendFn=m=>{if(c.open)c.send(m)};hello()});
-    c.on('data',onMsg);c.on('close',()=>{$('st').textContent='Desconectado. Recarregue a página.'})});
-  peer.on('error',e=>{$('jmsg').textContent=e.type==='peer-unavailable'?'Não achei a tela com esse código. Confira o número.':'Erro de conexão: '+e.type})}
-function hello(){send({t:'hello',name:$('name').value.trim()})}
-function onMsg(m){if(!m)return;
+    c.on('data',onMsg);c.on('close',()=>{sendFn=null;retry()});c.on('error',()=>{sendFn=null;retry()})});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+  peer.on('error',e=>{if(me){sendFn=null;retry();return}$('jmsg').textContent=e.type==='peer-unavailable'?'Não achei a tela com esse código. Confira o número.':'Erro de conexão: '+e.type})}
+function hello(){send({t:'hello',cid:CID,name:$('name').value.trim()})}
+let lastRx=0;setInterval(()=>{if(me&&sendFn&&performance.now()-lastRx>4500){sendFn=null;retry()}},1000);
+function onMsg(m){if(!m)return;lastRx=performance.now();if(m.t==='ping')return;
   if(m.t==='you'){me=m;$('join').hidden=true;$('pad').hidden=false;$('num').textContent=m.num;$('num').style.background=m.color;$('rk').style.background=m.color;$('who').textContent=m.name;
     $('st').textContent=sensorOk?'Sensor ok. Aponte para a tela e toque em Calibrar.':'Conectado';$('host').hidden=m.num!==1}
   else if(m.t==='full')$('jmsg').textContent='Já tem 4 jogadores.';
@@ -118,7 +124,9 @@ $('area').addEventListener('pointerup',e=>{if(!ts)return;const dx=e.clientX-ts.x
 $('enter').addEventListener('click',async()=>{const c=$('code').value.replace(/\D/g,'');if(c.length!==4){$('jmsg').textContent='O código tem 4 números.';return}
   try{localStorage.setItem('raq_name',$('name').value.trim())}catch(e){}
   await askSensors();connect(c);
-  try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}});
+  lock()});
+function lock(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&curCode){lock();if(!sendFn)retry()}});
 $('cal').addEventListener('click',()=>{yaw0=null;$('st').textContent='Calibrado';flash()});
 document.querySelectorAll('#host [data-m]').forEach(b=>b.addEventListener('click',()=>send({t:'mode',m:b.dataset.m})));
 document.querySelectorAll('#host [data-d]').forEach(b=>b.addEventListener('click',()=>send({t:'diff',d:b.dataset.d})));

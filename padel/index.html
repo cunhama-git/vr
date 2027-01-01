@@ -242,15 +242,21 @@ function saveCode(){try{localStorage.setItem('padel_code',code)}catch(e){}}
 function controllerURL(){try{const u=new URL('raquete.html',location.href);u.search='?c='+code;return u.href}catch(e){return'raquete.html?c='+code}}
 function drawJoin(){$('code').textContent=code;const u=controllerURL();$('url').textContent=u;
   if(window.qrcode){const q=qrcode(0,'M');q.addData(u);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true})}}
-function addPlayer(id,send,name){let p=players.find(x=>x.id===id);
+function addPlayer(id,send,name,cid){let p=players.find(x=>x.id===id)||(cid&&players.find(x=>x.cid===cid));
+  // celular que caiu durante o jogo volta para o mesmo lugar
+  if(!p&&state!=='lobby')p=players.find(x=>x.off);
+  if(p){const was=p.off;p.id=id;p.off=false;if(cid)p.cid=cid;if(was&&state!=='lobby')say(p.name+' voltou!')}
   if(!p){if(players.length>=2){send({t:'full'});return}const used=players.map(x=>x.num);let num=1;while(used.includes(num))num++;
-    p={id,num,color:COLORS[num-1],name:name||('Jogador '+num),yaw:0,pitch:0};players.push(p);players.sort((a,b)=>a.num-b.num);sfx('join')}
+    p={id,cid,num,color:COLORS[num-1],name:name||('Jogador '+num),yaw:0,pitch:0};players.push(p);players.sort((a,b)=>a.num-b.num);sfx('join')}
   p.send=send;if(name)p.name=name;send({t:'you',num:p.num,color:p.color,name:p.name});broadcastLobby();drawPlayers()}
-function dropPlayer(id){const i=players.findIndex(x=>x.id===id);if(i>=0){players.splice(i,1);drawPlayers()}}
+function dropPlayer(id){const i=players.findIndex(x=>x.id===id);if(i<0)return;
+  if(state!=='lobby'){players[i].off=true;say('Celular de '+players[i].name+' desconectou — reconectando...');return}
+  players.splice(i,1);drawPlayers()}
+setInterval(()=>broadcast({t:'ping'}),1000);
 function broadcast(m){players.forEach(p=>{try{p.send(m)}catch(e){}})}
 function broadcastLobby(){broadcast({t:'lobby',mode,diff,playing:state!=='lobby'})}
 function onData(id,d,send){if(!d||typeof d!=='object')return;
-  if(d.t==='hello')addPlayer(id,send,String(d.name||'').slice(0,14));
+  if(d.t==='hello')addPlayer(id,send,String(d.name||'').slice(0,14),String(d.cid||'').slice(0,16));
   const p=players.find(x=>x.id===id);if(!p)return;
   if(d.t==='ori'){p.yaw=+d.yaw||0;p.pitch=+d.pitch||0}
   else if(d.t==='swing')onSwing(p,clamp(+d.power||.6,.2,1),clamp(+d.aim||0,-1,1));
@@ -404,7 +410,7 @@ scene.traverse(o=>{if(o.isSpotLight)spotsL.push(o);else if(o.isMesh&&o.parent===
 const liteCache=new Map();
 function lite(root,on){root.traverse(o=>{if(!o.isMesh||o===ball)return;const u=o.userData;
   if(on){if(!u.std){u.std=o.material;const cv=mt=>{if(!mt.isMeshStandardMaterial)return mt;if(liteCache.has(mt))return liteCache.get(mt);const l=new THREE.MeshLambertMaterial({color:mt.color,map:mt.map,emissive:mt.emissive,emissiveIntensity:mt.emissiveIntensity,emissiveMap:mt.emissiveMap,
-      transparent:mt.transparent,opacity:mt.opacity,side:mt.side,alphaTest:mt.alphaTest,depthWrite:mt.depthWrite,skinning:mt.skinning||o.isSkinnedMesh,vertexColors:mt.vertexColors});liteCache.set(mt,l);return l};
+      transparent:mt.transparent||mt.alphaTest>0,opacity:mt.opacity,side:mt.side,alphaTest:mt.alphaTest>0?.02:0,depthWrite:mt.alphaTest>0?false:mt.depthWrite,skinning:mt.skinning||o.isSkinnedMesh,vertexColors:mt.vertexColors});liteCache.set(mt,l);return l};
       u.lite=Array.isArray(o.material)?o.material.map(cv):cv(o.material)}o.material=u.lite}
   else if(u.std)o.material=u.std})}
 // modo TV: junta as peças paradas do ginásio em poucos blocos (bem menos trabalho para a TV)
@@ -419,7 +425,7 @@ function mergeStatic(){merged={meshes:[],hidden:[]};const groups=new Map();
     const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(P,3));G.setAttribute('normal',new THREE.BufferAttribute(N,3));G.setAttribute('uv',new THREE.BufferAttribute(U,2));
     const m=new THREE.Mesh(G,mt);m.matrixAutoUpdate=false;scene.add(m);merged.meshes.push(m);for(const o of list){o.visible=false;merged.hidden.push(o)}}}
 function showMerged(on){if(on&&!merged)mergeStatic();if(!merged)return;for(const m of merged.meshes)m.visible=on;for(const o of merged.hidden)o.visible=!on}
-function setQ(q,manual){Q=q;hq=q==='alta';const tv=q==='tv';
+function setQ(q,manual){Q=q;hq=q==='alta';const tv=q==='tv';cam.near=tv?.35:.15;cam.far=tv?70:120;cam.updateProjectionMatrix();
   renderer.shadowMap.enabled=!tv;key.castShadow=hq;for(const l of spotsL)l.visible=q==='alta';for(const d of decor)d.visible=!tv;
   scene.environment=tv?null:envTex;if(!tv)showMerged(false);lite(scene,tv);if(tv)showMerged(true);
   if(manual){qManual=true;try{localStorage.setItem('padel_q',q)}catch(e){}}
