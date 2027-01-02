@@ -19,7 +19,7 @@ ol{margin:0;padding-left:1.2em;font-size:4.6cqh;line-height:1.3;font-weight:600}
 </style></head><body>
 <div id="tela"><canvas id="c" width="1280" height="720"></canvas>
 <div id="join"><div><div id="qr"></div><p class="cod">Código <b id="code"></b></p></div>
-<div><h1>Pega-Fofinhos</h1><ol><li>Aponte a câmera do celular ou iPad para o quadrado.</li><li>Ligue a câmera e deixe o aparelho deitado, embaixo da TV, com a tela virada para vocês.</li><li>Afastem-se até aparecer da cabeça ao quadril.</li></ol><p id="net">Conectando à internet...</p></div></div>
+<div><h1>Pega-Fofinhos</h1><ol><li>Aponte a câmera do celular ou iPad para o quadrado.</li><li>Ligue a câmera e deixe o aparelho embaixo da TV, com a tela virada para vocês: <b>em pé</b> para 1 pessoa, <b>deitado</b> para 2.</li><li>Afastem-se até aparecer da cabeça ao quadril.</li></ol><p id="net">Conectando à internet...</p></div></div>
 <button id="som">Ligar som e tela cheia</button></div>
 <script src="lib/peerjs.min.js"></script><script src="lib/qrcode.js"></script>
 <script>
@@ -57,14 +57,30 @@ let ac=null;
 function nota(f,d,v,tipo,ate){if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=tipo||'sine';o.frequency.setValueAtTime(f,t);if(ate)o.frequency.exponentialRampToValueAtTime(ate,t+d);g.gain.setValueAtTime(v||.15,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
 const seq=(...n)=>n.forEach((f,i)=>setTimeout(()=>nota(f,.28,.16,'triangle'),i*130));
 $('som').onclick=()=>{try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch(e){}try{const p=document.documentElement.requestFullscreen();if(p)p.catch(()=>{})}catch(e){}$('som').hidden=true;nota(660,.2)};
+/* ---------- carinhas: chegam do aparelho pela conexão e ficam só na memória ---------- */
+const caras=new Map();let ordem=[];const montando=new Map();
+function receberCara(d){if(d.t==='fl'){ordem=(Array.isArray(d.l)?d.l:[]).slice(0,12).map(String);for(const k of caras.keys())if(!ordem.includes(k))caras.delete(k);arruma();return}
+ const k=String(d.h),n=d.n|0,i=d.i|0;if(!ordem.includes(k)||caras.has(k)||n<1||n>80||i<0||i>=n||typeof d.d!=='string'||d.d.length>16000)return;
+ let m=montando.get(k);if(!m||m.length!==n)montando.set(k,m=Array(n).fill(null));m[i]=d.d;if(m.some(v=>v===null))return;montando.delete(k);
+ const u=m.join('');if(!u.startsWith('data:image/png;base64,'))return;const im=new Image();im.onload=()=>{if(ordem.includes(k)){caras.set(k,im);arruma()}};im.src=u}
+const livres=p=>ordem.filter(k=>caras.has(k)&&!J.some(o=>o!==p&&o.i<modo&&o.cara===k));
+function arruma(){for(const p of J){if(p.cara&&!caras.has(p.cara))p.cara=null;if(!p.cara&&!p.semCara)p.cara=livres(p)[0]||null}}
+function proxima(p){const l=[...livres(p),null],i=l.indexOf(p.cara);return l[(i+1)%l.length]}
+function botaoCara(p,dt){if(!caras.size||!p.ok)return;const X=modo===1?W/2+300:W/2+(p.i?120:-120),Y=330,px=proxima(p),R=62;
+ const perto=[5,6].some(m=>p.pos[m][2]>.3&&Math.hypot(p.pos[m][0]-X,p.pos[m][1]-Y)<R+raio(p)*.5);p.toca=perto?(p.toca||0)+dt:0;
+ el(x,'rgba(255,255,255,.92)',X,Y,R,R);if(px)x.drawImage(caras.get(px),X-48,Y-48,96,96);else{x.save();x.translate(X,Y);el(x,COR[p.i],0,0,44,44);rosto(x,-4);x.restore()}
+ x.lineWidth=9;x.strokeStyle=COR[p.i];x.beginPath();x.arc(X,Y,R,-Math.PI/2,-Math.PI/2+TAU*clamp(p.toca/.7,0,1));x.stroke();texto('trocar',X,Y+R+24,30,COR[p.i]);
+ if(p.toca>=.7){p.toca=-.5;p.cara=px;p.semCara=!px;nota(620,.15,.15,'sine',900)}}
 /* ---------- jogadores: pontos do corpo mandados pelo celular ---------- */
 // ordem: nariz, ombros, cotovelos, mãos, quadris, joelhos, pés
 const J=[0,1].map(i=>({i,ok:false,visto:0,alvo:null,pos:null,ant:null,pts:0,maos:0}));
 let modo=2,ultMsg=-1e9,fps=0,seqIn=-1,sess='',dica='',agora=performance.now();
-function receber(d){if(!d||d.t!=='p'||!Array.isArray(d.g))return;
- if(d.s!==sess){sess=d.s;seqIn=-1}if(d.k<=seqIn)return;seqIn=d.k;ultMsg=performance.now();modo=d.n===1?1:2;fps=+d.f||0;dica=String(d.h||'').slice(0,80);
+let emPe=false;const emPe_=a=>{a=clamp(+a||W/H,.3,3);emPe=a<1;return a};
+function receber(d){if(d&&(d.t==='f'||d.t==='fl'))return receberCara(d);if(!d||d.t!=='p'||!Array.isArray(d.g))return;
+ if(d.s!==sess){sess=d.s;seqIn=-1}if(d.k<=seqIn)return;seqIn=d.k;ultMsg=performance.now();{const mo=d.n===1?1:2;if(mo!==modo){modo=mo;if(mo===2&&J[1].cara===J[0].cara)J[1].cara=null;arruma()}}fps=+d.f||0;dica=String(d.h||'').slice(0,80);
  for(const p of J){const a=p.i<modo?d.g[p.i]:null;if(!Array.isArray(a)||a.length!==39)continue;
-  const n=[];for(let i=0;i<13;i++)n.push([((a[i*3]/1000-.5)*1.14+.5)*W,((a[i*3+1]/1000-.5)*1.14+.5)*H,a[i*3+2]/100]);
+  const n=[],asp=emPe_(d.a),m=(a[3]+a[6])/2000,cx=((m-.5)*(asp<1?1.5:1.14)+.5)*W,S=H*1.14;
+  for(let i=0;i<13;i++)n.push([cx+(a[i*3]/1000-m)*asp*S,((a[i*3+1]/1000-.5)*1.14+.5)*H,a[i*3+2]/100]);
   p.alvo=n;p.visto=ultMsg}}
 function mover(dt){const k=1-Math.exp(-dt*24);for(const p of J){const ok=p.i<modo&&p.alvo&&agora-p.visto<700;
   if(!ok){p.ok=false;p.pos=null;p.ant=null;continue}
@@ -77,7 +93,9 @@ function corpo(p){const q=p.pos,e=p.esc,c=COR[p.i];x.save();x.strokeStyle=x.fill
  if(q[7][2]>.3&&q[9][2]>.4)li(e*.3,7,9,...(q[11][2]>.4?[11]:[]));if(q[8][2]>.3&&q[10][2]>.4)li(e*.3,8,10,...(q[12][2]>.4?[12]:[]));
  x.lineWidth=e*.34;x.beginPath();x.moveTo(q[1][0],q[1][1]);x.lineTo(q[2][0],q[2][1]);x.lineTo(q[8][0],q[8][1]);x.lineTo(q[7][0],q[7][1]);x.closePath();x.stroke();x.fill();
  li(e*.25,1,3,5);li(e*.25,2,4,6);
- const r=e*.42;el(x,c,q[0][0],q[0][1],r,r);x.save();x.translate(q[0][0],q[0][1]);x.scale(r/52,r/52);rosto(x,-4);x.restore();
+ const r=e*.42,im=caras.get(p.cara);x.save();x.translate(q[0][0],q[0][1]);
+ if(im){const t=e*1.5;x.rotate(clamp(Math.atan2(q[0][0]-(q[1][0]+q[2][0])/2,(q[1][1]+q[2][1])/2-q[0][1]),-.5,.5)*.7);x.drawImage(im,-t/2,-t*.56,t,t)}
+ else{el(x,c,0,0,r,r);x.scale(r/52,r/52);rosto(x,-4)}x.restore();
  for(const i of[5,6]){const R=raio(p);el(x,'#fff',q[i][0],q[i][1],R,R);el(x,c,q[i][0],q[i][1],R-7,R-7);el(x,'rgba(255,255,255,.45)',q[i][0]-R*.25,q[i][1]-R*.3,R*.22,R*.16,-.5)}x.restore()}
 const raio=p=>clamp(p.esc*.34,34,58);
 /* ---------- jogo ---------- */
@@ -85,7 +103,7 @@ let est='entrar',t0=0,resta=TEMPO,conta=0,nasce=0,lado=0,segura=0,fofos=[],efe=[
 try{recorde=+localStorage.getItem('fofinhos_rec')||0}catch(e){}
 function comecar(){est='conta';conta=3.4;bip=4;fofos=[];efe=[];segura=0;J.forEach(p=>p.pts=0)}
 function criar(){const pr=1-resta/TEMPO,r=Math.random();let k=r<.09?4:r<(pr>.2?.23:.09)?5:Math.floor(rnd(0,4));
- lado^=1;const at=modo===1?rnd(.16,.84):lado?rnd(.57,.9):rnd(.1,.43);
+ lado^=1;const at=modo===1?(emPe?rnd(.24,.76):rnd(.16,.84)):lado?rnd(.57,.9):rnd(.1,.43);
  fofos.push({k,x:at*W,y:-70,v:rnd(130,175)+pr*130+(k===4?70:0),a:rnd(0,TAU),amp:rnd(10,38),r:k===5?44:54})}
 function distSeg(a,b,px,py){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?clamp(((px-a[0])*dx+(py-a[1])*dy)/l,0,1):0;return Math.hypot(a[0]+dx*t-px,a[1]+dy*t-py)}
 function pegou(f,p){const b=B[f.k];p.pts=Math.max(0,p.pts+b.p);for(let i=0;i<9;i++)efe.push({x:f.x,y:f.y,vx:rnd(-260,260),vy:rnd(-300,120),t:.5,d:.5,c:b.mau?'#5d4470':b.ouro?'#f7c53b':'#fff',r:rnd(7,16)});
@@ -118,16 +136,16 @@ function quadro(t){const dt=Math.min(.05,(t-agora)/1000||0);agora=t;requestAnima
  for(const f of fofos){const X=f.x+Math.sin(f.a)*f.amp;x.save();x.translate(X,f.y);x.rotate(Math.sin(f.a)*.14);x.drawImage(B[f.k].img,-80,-86);x.restore()}
  for(let i=efe.length-1;i>=0;i--){const e=efe[i];e.t-=dt;if(e.t<=0){efe.splice(i,1);continue}e.x+=e.vx*dt;e.y+=e.vy*dt;x.globalAlpha=Math.min(1,e.t/e.d*1.6);if(e.txt)texto(e.txt,e.x,e.y,62,e.c);else el(x,e.c,e.x,e.y,e.r,e.r);x.globalAlpha=1}
  if(est==='pronto'){x.drawImage(B[0].img,170,24);x.drawImage(B[4].img,950,24);texto('Pega-Fofinhos',W/2,112,84);
-  pedirMaos(dt,620,-120);regra();if(dica)faixa(dica,215,34)}
+  pedirMaos(dt,620,-120);regra();for(const p of J)if(p.i<modo)botaoCara(p,dt);if(dica)faixa(dica,215,34)}
  if(est==='conta'){conta-=dt;const n=Math.ceil(conta-.4);if(n!==bip){bip=n;nota(n>0?520:1040,.25,.2,'triangle')}texto(n>0?n:'Já!',W/2,H/2,240,'#e8632b');if(conta<=0){est='joga';resta=TEMPO;nasce=0;bip=0;semGente=0;parado=''}}
  if(est==='joga'){placar();if(parado)faixa(parado,H/2,42);else if(resta<12&&resta>9.5)texto('Chuva de fofinhos!',W/2,200,76,'#e8632b')}
  if(est==='fim'){x.fillStyle='rgba(255,255,255,.6)';x.fillRect(0,0,W,H);const[a,b]=[J[0].pts,J[1].pts];
-  if(modo===1)texto(a+' pontos!',W/2,150,120,COR[0]);else{texto(a===b?'Empate!':NOME[a>b?0:1]+' ganhou!',W/2,110,96,a===b?'#17323d':COR[a>b?0:1]);texto(a,W/2-190,255,150,COR[0]);texto(b,W/2+190,255,150,COR[1])}
+  const ca=(p,X,Y,t)=>{const im=caras.get(p.cara);if(im)x.drawImage(im,X-t/2,Y-t/2,t,t)};if(modo===1){texto(a+' pontos!',W/2,150,120,COR[0]);ca(J[0],150,150,210)}else{ca(J[0],W/2-420,255,210);ca(J[1],W/2+420,255,210);texto(a===b?'Empate!':NOME[a>b?0:1]+' ganhou!',W/2,110,96,a===b?'#17323d':COR[a>b?0:1]);texto(a,W/2-190,255,150,COR[0]);texto(b,W/2+190,255,150,COR[1])}
   texto(novoRec?'Novo recorde da família!':'Recorde da família: '+recorde,W/2,modo===1?270:375,46);
   if(agora-fimEm>3500){const c=J.some(p=>p.ok);pedirMaos(dt,480,110);if(!c&&!cam)est='entrar'}}
  if(est!=='joga')x.globalAlpha=.9;if(cam)texto('câmera: '+fps+' por segundo',20,H-18,20,'#17323d','left',0);x.globalAlpha=1}
 function regra(){const it=[[0,'vale 1'],[4,'vale 3'],[5,'não toque!']];x.fillStyle='rgba(255,255,255,.85)';x.beginPath();x.roundRect(20,290,262,222,26);x.fill();it.forEach(([k,s],i)=>{x.drawImage(B[k].img,34,296+i*70,70,70);texto(s,112,332+i*70,28,k===5?'#b3203a':'#17323d','left',0)})}
-function placar(){texto(Math.max(0,Math.ceil(resta)),W/2,60,88,resta<=5?'#b3203a':'#17323d');texto(J[0].pts,modo===2?130:150,60,88,COR[0]);if(modo===2)texto(J[1].pts,W-130,60,88,COR[1])}
+function placar(){for(const p of J){const im=p.i<modo&&caras.get(p.cara);if(im)x.drawImage(im,p.i?W-278:190,12,92,92)}texto(Math.max(0,Math.ceil(resta)),W/2,60,88,resta<=5?'#b3203a':'#17323d');texto(J[0].pts,modo===2?130:150,60,88,COR[0]);if(modo===2)texto(J[1].pts,W-130,60,88,COR[1])}
 /* ---------- ligação com o celular ---------- */
 let code=null;try{code=localStorage.getItem('fofinhos_code')}catch(e){}
 const novo=()=>String(1000+Math.floor(Math.random()*9000));if(!/^\d{4}$/.test(code||''))code=novo();
@@ -141,7 +159,7 @@ function ligar(){if(!window.Peer){$('net').textContent='A conexão não carregou
    if(++tent>4){tent=0;code=novo();desenha()}refaz(1500)}else if(e.type!=='peer-unavailable'&&e.type!=='webrtc'){$('net').textContent='Sem conexão. Tentando de novo...';if(!(conAtual&&conAtual.open))refaz(3000)}});
  peer.on('disconnected',()=>{setTimeout(()=>{try{if(!morto&&!peer.destroyed&&peer.disconnected)peer.reconnect()}catch(e){}},1500)});
  peer.on('connection',c=>{c.on('open',()=>{const v=conAtual;conAtual=c;if(v&&v!==c)try{v.close()}catch(e){}});c.on('data',d=>{if(c===conAtual||!conAtual)receber(d)})})}
-setInterval(()=>{try{if(conAtual&&conAtual.open)conAtual.send({t:'ping',e:est})}catch(e){}},1000);
+setInterval(()=>{try{if(conAtual&&conAtual.open)conAtual.send({t:'ping',e:est,c:[...caras.keys()]})}catch(e){}},1000);
 desenha();ligar();requestAnimationFrame(quadro);
-window._jogo={J,receber,get est(){return est},get resta(){return resta},set resta(v){resta=v},get fofos(){return fofos},get modo(){return modo},get fps(){return fps}};
+window._jogo={J,receber,caras,get est(){return est},get resta(){return resta},set resta(v){resta=v},get fofos(){return fofos},get modo(){return modo},get fps(){return fps}};
 </script></body></html>
