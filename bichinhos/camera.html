@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://0.peerjs.com wss://0.peerjs.com">
+<title>Câmera do Pega-Fofinhos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{margin:0;min-height:100%;background:#e6f5f4;color:#17323d;font:600 18px/1.35 'Baloo 2',system-ui,sans-serif}
+button,input{font:800 19px 'Baloo 2',system-ui,sans-serif;min-height:52px;border-radius:14px;color:#17323d}button{border:0;background:#fff;padding:6px 16px;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #e8632b;outline-offset:2px}
+#ini{max-width:480px;margin:0 auto;padding:24px 20px}h1{font-size:36px;line-height:1.05;margin:0 0 12px}p{margin:0 0 14px}
+.dois{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 18px}.on{background:#1f78d1;color:#fff}
+#go{width:100%;background:#e8632b;color:#fff;font-size:23px;min-height:62px}#cod{width:100%;border:2px solid #17323d;padding:6px 14px;margin:6px 0 16px;background:#fff}
+#msg{min-height:26px;margin-top:14px}.peq{font-size:15px}
+#cam{position:fixed;inset:0;background:#000}video,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#st{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:rgba(18,58,74,.85);color:#fff;text-align:center;font-size:20px}
+#bt{position:absolute;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;flex-wrap:wrap}#bt button{font-size:16px;min-height:46px;background:rgba(255,255,255,.9)}#bt .on{background:#1f78d1}
+</style></head><body>
+<main id="ini"><h1>Câmera do jogo</h1>
+<p>Este aparelho vai enxergar os movimentos de vocês. O vídeo não sai daqui: só a posição do corpo vai para a TV.</p>
+<div id="dcod"><label for="cod">Código que aparece na TV</label><input id="cod" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+<div>Quantos jogam por vez?</div><div class="dois"><button data-n="1">1 pessoa</button><button data-n="2">2 pessoas</button></div>
+<button id="go">Ligar a câmera</button><p id="msg" role="status"></p>
+<p class="peq">Na primeira vez demora um pouco para carregar (cerca de 20 MB). Use o Wi-Fi.</p></main>
+<div id="cam" hidden><video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas><div id="st" role="status"></div>
+<div id="bt"><button data-n="1">1 pessoa</button><button data-n="2">2 pessoas</button><button id="vira">Trocar câmera</button><button id="motor">Não reconhece? Trocar modo</button></div></div>
+<script src="lib/peerjs.min.js"></script>
+<script type="module">
+const $=i=>document.getElementById(i),v=$('v'),ov=$('ov'),o=ov.getContext('2d'),q=new URLSearchParams(location.search);
+const PTS=[0,11,12,13,14,15,16,23,24,25,26,27,28],COR=['#1f78d1','#e8632b'];
+const ler=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},gravar=(k,s)=>{try{localStorage.setItem(k,s)}catch(e){}};
+let n=+ler('fof_n','2')===1?1:2,lado='user',usaGPU=ler('fof_cpu','')!=='1',cod=(q.get('c')||'').replace(/\D/g,'').slice(0,4);
+if(cod.length===4)$('dcod').hidden=true;
+function marcaN(){document.querySelectorAll('[data-n]').forEach(b=>{b.classList.toggle('on',+b.dataset.n===n);b.setAttribute('aria-pressed',+b.dataset.n===n)})}marcaN();
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{n=+b.dataset.n;gravar('fof_n',n);marcaN()});
+/* ---------- ligação com a TV ---------- */
+let con=null,peer=null,rx=0,tentando=0;const sessao=Math.random().toString(36).slice(2,9);let k=0;
+function conectar(){tentando=performance.now();con=null;try{peer&&peer.destroy()}catch(e){}
+ if(!window.Peer)return;const p=peer=new Peer(Object.assign({debug:0},window.PEER_OPT));
+ p.on('open',()=>{const c=p.connect('fofinhos-'+cod,{reliable:false,serialization:'json'});c.on('open',()=>{if(p===peer){con=c;rx=performance.now()}});c.on('data',()=>{rx=performance.now()});c.on('close',()=>{if(con===c)con=null});c.on('error',()=>{if(con===c)con=null})});
+ p.on('error',()=>{})}
+setInterval(()=>{if($('cam').hidden)return;const t=performance.now();if(con&&t-rx>4500)con=null;if(!con&&t-tentando>6000)conectar()},1000);
+/* ---------- câmera ---------- */
+let faixa=null;
+async function abrir(){if(faixa)faixa.getTracks().forEach(t=>t.stop());
+ faixa=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:lado,width:{ideal:640},height:{ideal:360},frameRate:{ideal:30}}});v.srcObject=faixa;await v.play()}
+let trava=null;async function acordado(){try{trava=await navigator.wakeLock.request('screen')}catch(e){}}
+/* ---------- reconhecer o corpo: um leitor para cada metade da imagem ---------- */
+let mod=null,leit=[],pronto=false,motorReal='';
+async function carregar(){pronto=false;leit.forEach(l=>{try{l.close()}catch(e){}});leit=[];
+ mod=mod||await import('./corpo/vision_bundle.mjs');const fs=await mod.FilesetResolver.forVisionTasks(new URL('corpo',location.href).href);
+ const faz=d=>mod.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:new URL('corpo/pose_lite.task',location.href).href,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+ for(const d of usaGPU?['GPU','CPU']:['CPU']){try{leit=[await faz(d),await faz(d)];motorReal=d;break}catch(e){console.warn(d,e);leit.forEach(l=>{try{l.close()}catch(_){}});leit=[]}}
+ if(!leit.length)throw new Error('motor');pronto=true}
+const rec=[0,1].map(()=>{const c=document.createElement('canvas');return{c,g:c.getContext('2d')}});
+let ultT=-1,ts=0,cont=0,fps=0,jan=0,falhas=0;
+function ler1(i,x0,w,h){const r=rec[i];if(r.c.width!==w||r.c.height!==h){r.c.width=w;r.c.height=h}r.g.drawImage(v,x0,0,w,h,0,0,w,h);
+ const a=leit[i].detectForVideo(r.c,ts).landmarks[0];if(!a)return null;return PTS.map(j=>({x:(x0+a[j].x*w)/v.videoWidth,y:a[j].y,v:a[j].visibility??1}))}
+function passo(){requestAnimationFrame(passo);if(!pronto||v.readyState<2||v.currentTime===ultT||!v.videoWidth)return;ultT=v.currentTime;
+ const W=v.videoWidth,H=v.videoHeight,t=performance.now();ts=Math.max(ts+1,Math.round(t));let g;
+ try{if(n===1)g=[ler1(0,0,W,H),null];else{const w=Math.round(W/2);g=[ler1(0,W-w,w,H),ler1(1,0,w,H)]}falhas=0} // jogador da esquerda na TV = lado direito da imagem crua
+ catch(e){console.warn(e);if(++falhas===5&&motorReal==='GPU'){usaGPU=false;gravar('fof_cpu','1');carregar().catch(erroMotor)}return}
+ cont++;if(t-jan>1000){fps=Math.round(cont*1000/(t-jan));cont=0;jan=t}
+ const dica=conselho(g,W,H);mostra(g,W,H,dica);
+ if(con&&con.open)try{const dc=con.dataChannel;if(!dc||dc.bufferedAmount<4000)con.send({t:'p',s:sessao,k:++k,n,f:fps,h:dica,g:g.map(a=>a&&a.flatMap(p=>[Math.round((1-p.x)*1000),Math.round(p.y*1000),Math.round(p.v*100)]))})}catch(e){}}
+function conselho(g,W,H){if(H>W)return'Deitem o celular para pegar mais espaço';const a=g.filter(Boolean);if(!a.length)return'';
+ for(const p of a){if(p[0].y<.1)return'Afastem-se ou inclinem a câmera para cima';if(Math.max(p[7].y,p[8].y)>1.02)return'Afastem-se mais um pouco'}return''}
+function mostra(g,W,H,dica){if(ov.width!==W||ov.height!==H){ov.width=W;ov.height=H}o.clearRect(0,0,W,H);o.lineCap='round';o.lineWidth=6;
+ if(n===2){o.strokeStyle='rgba(255,255,255,.6)';o.beginPath();o.moveTo(W/2,0);o.lineTo(W/2,H);o.stroke()}
+ g.forEach((a,i)=>{if(!a)return;o.strokeStyle=o.fillStyle=COR[i];for(const l of[[5,3,1,2,4,6],[1,7,8,2]]){o.beginPath();l.forEach((j,z)=>o[z?'lineTo':'moveTo'](a[j].x*W,a[j].y*H));o.stroke()}for(const j of[0,5,6]){o.beginPath();o.arc(a[j].x*W,a[j].y*H,10,0,7);o.fill()}});
+ const q=g.filter(Boolean).length;$('st').textContent=(con&&con.open?'TV ligada':'Procurando a TV...')+' · '+(q?'vejo '+q+(q>1?' pessoas':' pessoa'):'não vejo ninguém')+' · '+fps+' por segundo'+(dica?' · '+dica:'')}
+function erroMotor(){$('st').textContent='Não consegui carregar o reconhecimento. Confira a internet e recarregue a página.'}
+/* ---------- botões ---------- */
+$('go').onclick=async()=>{if(cod.length!==4)cod=$('cod').value.replace(/\D/g,'');if(cod.length!==4){$('msg').textContent='O código tem 4 números. Ele aparece na TV.';return}
+ $('go').disabled=true;$('msg').textContent='Ligando a câmera...';
+ try{if(!navigator.mediaDevices)throw 0;await abrir()}catch(e){$('go').disabled=false;$('msg').textContent=e&&e.name==='NotAllowedError'?'A câmera foi bloqueada. Permita o uso da câmera para este site e toque de novo.':'Não consegui abrir a câmera. Feche outros apps que usam a câmera e abra esta página no Chrome ou no Safari.';return}
+ $('ini').hidden=true;$('cam').hidden=false;$('st').textContent='Carregando o reconhecimento... (só demora na primeira vez)';acordado();conectar();
+ try{await carregar();jan=performance.now();requestAnimationFrame(passo)}catch(e){console.warn(e);erroMotor()}};
+$('vira').onclick=async()=>{const a=lado;lado=lado==='user'?'environment':'user';try{await abrir()}catch(e){lado=a;try{await abrir()}catch(_){}}};
+$('motor').onclick=()=>{usaGPU=motorReal!=='GPU';gravar('fof_cpu',usaGPU?'':'1');$('st').textContent='Trocando o modo...';carregar().catch(erroMotor)};
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||$('cam').hidden)return;acordado();const t=faixa&&faixa.getVideoTracks()[0];if(!t||t.readyState!=='live'||v.paused)try{await abrir()}catch(e){}});
+window._cam={get fps(){return fps},get motor(){return motorReal},get con(){return !!(con&&con.open)},cair(){con&&con.close()}};
+</script></body></html>
